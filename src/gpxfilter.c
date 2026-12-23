@@ -40,12 +40,14 @@ void WriteDefaultSizes(SettingsStruct **head)
 	WriteSetting(head, "Regular", "R");
 	WriteSetting(head, "Small", "S");
 	WriteSetting(head, "Micro", "M");
+	WriteSetting(head, "Not chosen", "U");
 	WriteSetting(head, "Unknown", "U");
 }
 
 
 void WriteDefaultTypes(SettingsStruct **head)
 {
+	WriteSetting(head, "Wherigo Cache", "I");
 	WriteSetting(head, "Webcam Cache", "W");
 	WriteSetting(head, "Virtual Cache", "V");
 	WriteSetting(head, "Unknown Cache", "U");
@@ -55,8 +57,17 @@ void WriteDefaultTypes(SettingsStruct **head)
 	WriteSetting(head, "Mega-Event Cache", "E");
 	WriteSetting(head, "Locationless (Reverse) Cache", "L");
 	WriteSetting(head, "Letterbox Hybrid", "B");
+	WriteSetting(head, "Lost and Found Event Cache", "E");
+	WriteSetting(head, "Groundspeak HQ", "H");
+	WriteSetting(head, "Groundspeak Block Party", "E");
+	WriteSetting(head, "Giga-Event Cache", "E");
+	WriteSetting(head, "Geocaching HQ Celebration", "E");
+	WriteSetting(head, "Geocaching HQ Block Party", "E");
+	WriteSetting(head, "Geocaching HQ", "H");
+	WriteSetting(head, "GPS Adventures Exhibit", "E");
 	WriteSetting(head, "Event Cache", "E");
 	WriteSetting(head, "Earthcache", "G");
+	WriteSetting(head, "Community Celebration Event", "E");
 	WriteSetting(head, "Cache In Trash Out Event", "C");
 	WriteSetting(head, "Benchmark", "X");
 }
@@ -164,6 +175,40 @@ void FreeAppData(AppData **adp)
 }
 
 
+// Ratings are 1 to 5 in steps of 0.5.  Returns 1 to 9 or 0 if it is invalid.
+static int ParseRating(const char *str)
+{
+	int half;
+
+	if (str[0] < '1' || str[0] > '5')
+	{
+		return 0;
+	}
+
+	half = strcmp(str + 1, ".5") == 0;
+	if ((! half && str[1] != '\0' && strcmp(str + 1, ".0") != 0) ||
+			(half && str[0] == '5'))
+	{
+		return 0;
+	}
+
+	return (str[0] - '0') * 2 - 1 + half;
+}
+
+
+static char *InvalidRating(const char *argument, const char *rating)
+{
+	char *errmsg = NULL;
+
+	AppendString(&errmsg, argument);
+	AppendString(&errmsg, " \"");
+	AppendString(&errmsg, rating);
+	AppendString(&errmsg, "\" is not a valid rating.  Use 1 to 5 in steps of 0.5.");
+
+	return errmsg;
+}
+
+
 char *ParseArguments(AppData *ad, int argc, char **argv)
 {
 	int i;
@@ -181,7 +226,11 @@ char *ParseArguments(AppData *ad, int argc, char **argv)
 				return errmsg;
 			}
 			i ++;
-			ad->diff_min = ChangeToSingleNumber(argv[i], strlen(argv[i]));
+			ad->diff_min = ParseRating(argv[i]);
+			if (ad->diff_min == 0)
+			{
+				return InvalidRating(argv[i - 1], argv[i]);
+			}
 		}
 		else if (strcmp(argv[i], "-maxdiff") == 0)
 		{
@@ -193,7 +242,11 @@ char *ParseArguments(AppData *ad, int argc, char **argv)
 				return errmsg;
 			}
 			i ++;
-			ad->diff_max = ChangeToSingleNumber(argv[i], strlen(argv[i]));
+			ad->diff_max = ParseRating(argv[i]);
+			if (ad->diff_max == 0)
+			{
+				return InvalidRating(argv[i - 1], argv[i]);
+			}
 		}
 		else if (strcmp(argv[i], "-minterr") == 0)
 		{
@@ -205,7 +258,11 @@ char *ParseArguments(AppData *ad, int argc, char **argv)
 				return errmsg;
 			}
 			i ++;
-			ad->terr_min = ChangeToSingleNumber(argv[i], strlen(argv[i]));
+			ad->terr_min = ParseRating(argv[i]);
+			if (ad->terr_min == 0)
+			{
+				return InvalidRating(argv[i - 1], argv[i]);
+			}
 		}
 		else if (strcmp(argv[i], "-maxterr") == 0)
 		{
@@ -217,7 +274,11 @@ char *ParseArguments(AppData *ad, int argc, char **argv)
 				return errmsg;
 			}
 			i ++;
-			ad->terr_max = ChangeToSingleNumber(argv[i], strlen(argv[i]));
+			ad->terr_max = ParseRating(argv[i]);
+			if (ad->terr_max == 0)
+			{
+				return InvalidRating(argv[i - 1], argv[i]);
+			}
 		}
 		else if (strcmp(argv[i], "-size") == 0)
 		{
@@ -289,6 +350,7 @@ int main(int argc, char **argv)
 		fprintf(stderr, "  -maxdiff X  Sets the highest allowed difficulty rating\n");
 		fprintf(stderr, "  -minterr X  Sets the lowest allowed terrain rating\n");
 		fprintf(stderr, "  -maxterr X  Sets the highest allowed terrain rating\n");
+		fprintf(stderr, "              Ratings are 1 to 5 in steps of 0.5\n");
 		fprintf(stderr, "  -size X     Sets the list of codes for allowed sizes\n");
 		ss = ad->sizes_map;
 		while (ss != NULL)
@@ -296,7 +358,7 @@ int main(int argc, char **argv)
 			fprintf(stderr, "      %s = %s\n", ss->value, ss->key_orig);
 			ss = ss->next;
 		}
-		fprintf(stderr, "  -type X     Sets the list of codes for allowed containers\n");
+		fprintf(stderr, "  -type X     Sets the list of codes for allowed cache types\n");
 		ss = ad->types_map;
 		while (ss != NULL)
 		{
@@ -307,7 +369,7 @@ int main(int argc, char **argv)
 		fprintf(stderr, "Example:  Find all caches whose terrains are easy but are difficult hides.\n");
 		fprintf(stderr, "Only show traditional and unknown cache types with a container size of\n");
 		fprintf(stderr, "micro through large (no virtual, other, or unknown sizes).\n");
-		fprintf(stderr, "  gpxfilter caches.gpx -maxterr 2 -mindiff 3.5 -size MSRL -type TU\n");
+		fprintf(stderr, "  gpxfilter caches.gpx easy.gpx -maxterr 2 -mindiff 3.5 -size MSRL -type TU\n");
 
 		FreeAppData(&ad);
 		exit(1);

@@ -184,6 +184,42 @@ filter 'gpxfilter: -maxterr' 'GCC ' -maxterr 1
 filter 'gpxfilter: -size' 'GCA GCB ' -size msrl
 filter 'gpxfilter: -type' 'GCB GCC ' -type tv
 filter 'gpxfilter: combined' 'GCB ' -type TV -maxdiff 3
+
+types() { # CODES EXPECTED TYPES...
+    codes=$1 expected=$2
+    shift 2
+    for type; do
+        gpx "$(wpt)"
+        "$bin/gpxfilter" in.gpx out.gpx -type "$codes"
+        is "gpxfilter: -type $codes: $type" "$expected" "$(grep -o 'GCTEST</name>' out.gpx)"
+    done
+}
+defaults
+types I 'GCTEST</name>' 'Wherigo Cache'
+types W '' 'Wherigo Cache'
+types H 'GCTEST</name>' 'Geocaching HQ' 'Groundspeak HQ'
+types E 'GCTEST</name>' 'Event Cache' 'Mega-Event Cache' 'Giga-Event Cache' \
+    'Community Celebration Event' 'Lost and Found Event Cache' \
+    'Geocaching HQ Celebration' 'Geocaching HQ Block Party' \
+    'Groundspeak Block Party' 'GPS Adventures Exhibit'
+defaults
+gpx "$(name=GCA size='Not chosen' wpt; name=GCB size=Unknown wpt; name=GCC size=Other wpt)"
+filter 'gpxfilter: Not chosen is an unknown size' 'GCA GCB ' -size U
+filter 'gpxfilter: Not chosen is not another size' 'GCC ' -size VLRSMO
+
+gpx "$(name=GCA diff=2.5 terr=2.5 wpt; name=GCB diff=5 terr=5 wpt)"
+filter 'gpxfilter: rating with a zero' 'GCB ' -mindiff 3.0
+filter 'gpxfilter: lowest and highest ratings' 'GCA GCB ' -mindiff 1 -maxdiff 5 -minterr 1.0 -maxterr 5.0
+echo precious > out.gpx
+for arg in -mindiff -maxdiff -minterr -maxterr; do
+    for value in 0 0.5 5.5 6 10 1.7 2.55 2. .5 3x -1 '3 ' x ''; do
+        "$bin/gpxfilter" in.gpx out.gpx $arg "$value" > out 2> err
+        is "gpxfilter: $arg '$value' is an error" "1 $arg \"$value\" is not a valid rating.  Use 1 to 5 in steps of 0.5." \
+            "$? $(grep 'not a valid rating' err)"
+    done
+done
+is 'gpxfilter: invalid ratings write nothing' precious "$(cat out.gpx)"
+
 # The environment follows the arguments in memory
 gpx "$(diff=2 wpt)"
 env -i A5=5 "$bin/gpxfilter" in.gpx out.gpx -mindiff 2.5
@@ -281,6 +317,55 @@ is 'nothing is written before the waypoint' '' "$(grep '^new' out.gpx)"
 gpx '<wpt><name>a</name><groundspeak:cache><groundspeak:logs><groundspeak:log><groundspeak:type/><groundspeak:text>zed</groundspeak:text></groundspeak:log></groundspeak:logs></groundspeak:cache></wpt>'
 rewrite 'Waypoint_Format=[%L]'
 is 'log without a type' '[]' "$(tag name)"
+
+### Newer cache types and sizes
+prefix() { # TYPE EXPECTED KEY
+    defaults
+    type=$1
+    format "prefix: $1" "$2" '%C'
+    format "prefix setting: $3" new '%C' "$3_Prefix=new"
+    rewrite "Not_Found=a\n$3_Not_Found=b"
+    is "symbol setting: $3" b "$(tag sym)"
+}
+prefix 'Wherigo Cache' I Wherigo
+prefix 'Giga-Event Cache' E Giga
+prefix 'Community Celebration Event' E Community_Celebration
+prefix 'Lost and Found Event Cache' E Community_Celebration
+prefix 'Geocaching HQ' H HQ
+prefix 'Groundspeak HQ' H HQ
+prefix 'Geocaching HQ Celebration' E HQ_Celebration
+prefix 'Geocaching HQ Block Party' E HQ_Block_Party
+prefix 'Groundspeak Block Party' E HQ_Block_Party
+prefix 'GPS Adventures Exhibit' E GPS_Adventures
+prefix 'Cache In Trash Out Event' C CITO_Event
+prefix 'Mega-Event Cache' E Mega
+defaults
+size='Not chosen'
+format 'Not chosen: %s is the code for unknown' U '%s'
+format 'Not chosen: %S is the original text' 'Not chosen' '%S'
+rewrite 'Not_Found=a\nMulti_Unknown_Not_Found=b'
+is 'Not chosen: symbol for unknown' b "$(tag sym)"
+
+### Blank settings replace the default
+defaults
+format 'blank Active_Yes' '[]' '[%a]' 'Active_Yes='
+format 'blank Bug_No' '[]' '[%b]' 'Bug_No='
+format 'blank Found_No with spaces' '[]' '[%f]' '  Found_No \t = \t '
+format 'blank prefix' '[]' '[%C]' 'Multi_Prefix='
+format 'the last setting wins: blank' '[]' '[%b]' 'Bug_No=x\nBug_No='
+format 'the last setting wins: not blank' '[x]' '[%b]' 'Bug_No=\nBug_No=x'
+format 'a line without = is not a setting' '[N]' '[%b]' 'Bug_No'
+format 'blank Waypoint_Allowed_Chars' 'Its An Example  Test' '%N' 'Waypoint_Allowed_Chars='
+format 'blank Waypoint_Max_Length' 'It&apos;s An Example - Test' '%N' 'Waypoint_Max_Length='
+gpx "$(wpt)"
+rewrite 'Desc_Format='
+is 'blank Desc_Format empties the description' '' "$(tag desc)"
+is 'blank Desc_Format keeps the name' GCTEST "$(tag name)"
+rewrite 'Waypoint_Format='
+is 'blank Waypoint_Format keeps the name' GCTEST "$(tag name)"
+rewrite 'Not_Found=a\nMulti_Not_Found='
+is 'blank symbol' '' "$(tag sym)"
+valid 'blank settings write valid XML' out.gpx
 
 mkdir settings
 limit 5 "$bin/gpxrewrite" settings in.gpx > /dev/null 2>&1

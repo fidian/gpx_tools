@@ -28,6 +28,32 @@ typedef struct app_data
 } AppData;
 
 
+// Types whose first word is not a good name for the settings.  Some were
+// renamed by Geocaching.com, so older files have a different type.
+static const char *TypeNames[][2] = {
+	{ "Community Celebration Event", "Community_Celebration" },
+	{ "Lost and Found Event Cache", "Community_Celebration" },
+	{ "Geocaching HQ", "HQ" },
+	{ "Groundspeak HQ", "HQ" },
+	{ "Geocaching HQ Celebration", "HQ_Celebration" },
+	{ "Geocaching HQ Block Party", "HQ_Block_Party" },
+	{ "Groundspeak Block Party", "HQ_Block_Party" },
+	{ "GPS Adventures Exhibit", "GPS_Adventures" },
+	{ NULL, NULL }
+};
+
+
+// Geocaching.com uses "Not chosen" when the owner did not pick a size
+static int IsSizeNotChosen(Waypoint_Info *wpi)
+{
+	const char *not_chosen = "Not chosen";
+
+	return wpi->container_len == (int) strlen(not_chosen) &&
+			strncmp(&(wpi->WaypointXML[wpi->container_off]), not_chosen,
+			wpi->container_len) == 0;
+}
+
+
 char *GetFormattedCacheType(Waypoint_Info *wpi)
 {
 	char *formattedType = NULL;
@@ -47,6 +73,16 @@ char *GetFormattedCacheType(Waypoint_Info *wpi)
 	if (formattedType == NULL || strlen(formattedType) == 0) {
 		AppendString(&formattedType, "No_Type");
 		return formattedType;
+	}
+
+	for (i = 0; TypeNames[i][0] != NULL; i ++)
+	{
+		if (strcmp(formattedType, TypeNames[i][0]) == 0)
+		{
+			freeMemory((void **) &formattedType);
+			AppendString(&formattedType, TypeNames[i][1]);
+			return formattedType;
+		}
 	}
 
 	i = 0;
@@ -325,7 +361,11 @@ char *AssembleFormat(Waypoint_Info *wpi, AppData *ad,
 
 				case 's': // Size, first letter
 					DEBUG("AssembleFormat s");
-					if (wpi->container_len)
+					if (IsSizeNotChosen(wpi))
+					{
+						AppendString(&tmp, "U");
+					}
+					else if (wpi->container_len)
 					{
 						AppendStringN(&tmp, &(wpi->WaypointXML[wpi->container_off]),
 								1);
@@ -577,8 +617,15 @@ char *BuildSymTag(Waypoint_Info *wpi, AppData *ad)
 	// TYPE_SIZE_FOUND
 	AppendString(&keyName, formattedType);
 	AppendString(&keyName, "_");
-	AppendStringN(&keyName, &(wpi->WaypointXML[wpi->container_off]),
-			wpi->container_len);
+	if (IsSizeNotChosen(wpi))
+	{
+		AppendString(&keyName, "Unknown");
+	}
+	else
+	{
+		AppendStringN(&keyName, &(wpi->WaypointXML[wpi->container_off]),
+				wpi->container_len);
+	}
 	AppendString(&keyName, "_");
 	AppendString(&keyName, foundStatus);
 	DEBUG("Finding with TYPE_SIZE_FOUND");
@@ -620,8 +667,9 @@ void WriteFormattedTags(Waypoint_Info *wpi, AppData *ad)
 
 	// Build everything before changing anything because the format codes read
 	// from the same XML that gets changed.
+	// A blank format does not remove the name because it identifies the cache.
 	format = GetSetting(ad->settings, "Waypoint_Format");
-	if (format != NULL && wpi->name_off)
+	if (format != NULL && format[0] != '\0' && wpi->name_off)
 	{
 		name = AssembleFormat(wpi, ad, format, "Waypoint");
 		HTMLEscapeString(&name);
@@ -666,8 +714,14 @@ void WriteDefaultSettings(SettingsStruct **head)
 {
 	WriteSetting(head, "Benchmark_Prefix", "X");
 	WriteSetting(head, "CITO_Event_Prefix", "C");
+	WriteSetting(head, "Community_Celebration_Prefix", "E");
 	WriteSetting(head, "Earthcache_Prefix", "G");
 	WriteSetting(head, "Event_Prefix", "E");
+	WriteSetting(head, "GPS_Adventures_Prefix", "E");
+	WriteSetting(head, "Giga_Prefix", "E");
+	WriteSetting(head, "HQ_Prefix", "H");
+	WriteSetting(head, "HQ_Block_Party_Prefix", "E");
+	WriteSetting(head, "HQ_Celebration_Prefix", "E");
 	WriteSetting(head, "Letterbox_Hybrid_Prefix", "B");
 	WriteSetting(head, "Locationless_Prefix", "L");
 	WriteSetting(head, "Mega_Prefix", "E");
@@ -678,6 +732,7 @@ void WriteDefaultSettings(SettingsStruct **head)
 	WriteSetting(head, "Unknown_Prefix", "U");
 	WriteSetting(head, "Virtual_Prefix", "V");
 	WriteSetting(head, "Webcam_Prefix", "W");
+	WriteSetting(head, "Wherigo_Prefix", "I");
 
 	WriteSetting(head, "Active_Yes", "Y");
 	WriteSetting(head, "Active_No", "N");

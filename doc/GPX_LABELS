@@ -2,10 +2,20 @@ Cache Types, literally from the GPX   Default Prefix
 ----------------------------------------------------
 Benchmark  -- Not used by GC.com      X
 Cache In Trash Out Event              C
+Community Celebration Event           E
 Earthcache                            G
 Event Cache                           E
+Geocaching HQ                         H
+Geocaching HQ Block Party             E
+Geocaching HQ Celebration             E
+Giga-Event Cache                      E
+GPS Adventures Exhibit                E
+Groundspeak Block Party  -- Old name  E
+Groundspeak HQ  -- Old name           H
 Letterbox Hybrid                      B
 Locationless (Reverse) Cache          L
+Lost and Found Event Cache -- Old name of Community Celebration Event
+                                      E
 Mega-Event Cache                      E
 Multi-cache                           M
 Project APE Cache                     A
@@ -13,11 +23,13 @@ Traditional Cache                     T
 Unknown Cache                         U
 Virtual Cache                         V
 Webcam Cache                          W
+Wherigo Cache                         I
 
 Sizes, literally from the GPX
 -----------------------------
 Large
 Micro
+Not chosen  -- Treated as Unknown
 Other
 Regular
 Small

@@ -107,6 +107,8 @@ Use `-` instead of a file name to use stdin or stdout.
 
 ### Filters
 
+Difficulty and terrain ratings are 1 to 5 in steps of 0.5.  Anything else is an error.
+
 * `-mindiff ###`
     * Sets the minimum difficulty level to preserve.
     * Example to keep all caches with at least a difficulty of 1.5:  `-mindiff 1.5`
@@ -125,12 +127,13 @@ Use `-` instead of a file name to use stdin or stdout.
 
 * `-size ....`
     * Sets what sizes are allowed.  If you do not specify a size code here, geocaches of that size will not make it through the filter.  If you do not use this setting at all, then it is the same as specifying all sizes.
-    * Codes: U = Unknown, M = Micro, S = Small, R = regular, L = Large, V = Virtual, O = Other
+    * Codes: U = Unknown or Not chosen, M = Micro, S = Small, R = regular, L = Large, V = Virtual, O = Other
     * Example to keep only physical caches with a listed size (micro through large):  `-size MSRL`
 
 * `-type ....`
     * Keeps only geocaches with the listed cache types.
-    * Codes: X = Benchmark, C = Cache In Trash Out Event, G = Earthcache, E = Event Cache, B = Letterbox Hybrid, L = Locationless (Reverse) Cache, E = Mega-Event Cache, M = Multi-cache, A = Project APE Cache, T = Traditional Cache, U = Unknown Cache, V = Virtual Cache, W = Webcam Cache
+    * Codes: X = Benchmark, C = Cache In Trash Out Event, E = Community Celebration Event, G = Earthcache, E = Event Cache, H = Geocaching HQ, E = Geocaching HQ Block Party, E = Geocaching HQ Celebration, E = Giga-Event Cache, E = GPS Adventures Exhibit, B = Letterbox Hybrid, L = Locationless (Reverse) Cache, E = Mega-Event Cache, M = Multi-cache, A = Project APE Cache, T = Traditional Cache, U = Unknown Cache, V = Virtual Cache, W = Webcam Cache, I = Wherigo Cache
+    * Files with the older names Groundspeak HQ, Groundspeak Block Party, and Lost and Found Event Cache (now Community Celebration Event) also work.
     * Example to keep only traditionals, multi-caches, and webcams: `-type TMW`
 
 
@@ -156,15 +159,15 @@ The output GPX file is where the rewritten GPX file will be saved.  If not speci
 
 ### Settings File
 
-`gpxrewrite` requires a settings file, called `settings.ini` in my example.  Settings are specified in a key/value pair, one per line.  Keys are case insensitive, and the last one specified in the file is the one that is used.
+`gpxrewrite` requires a settings file, called `settings.ini` in my example.  Settings are specified in a key/value pair, one per line.  Keys are case insensitive, and the last one specified in the file is the one that is used.  A setting without a value, such as `Bug_No=`, is blank and does not use the default; remove the line to use the default.
 
-* `Benchmark_Prefix`, `CITO_Event_Prefix`, `Earthcache_Prefix`, `Event_Prefix`, `Letterbox_Hybrid_Prefix`, `Locationless_Prefix`, `Mega_Prefix`, `Multi_Prefix`, `Project_APE_Prefix`, `Traditional_Prefix`, `Unknown_Prefix`, `Virtual_Prefix`, `Webcam_Prefix`
+* `Benchmark_Prefix`, `CITO_Event_Prefix`, `Community_Celebration_Prefix`, `Earthcache_Prefix`, `Event_Prefix`, `GPS_Adventures_Prefix`, `Giga_Prefix`, `HQ_Prefix`, `HQ_Block_Party_Prefix`, `HQ_Celebration_Prefix`, `Letterbox_Hybrid_Prefix`, `Locationless_Prefix`, `Mega_Prefix`, `Multi_Prefix`, `Project_APE_Prefix`, `Traditional_Prefix`, `Unknown_Prefix`, `Virtual_Prefix`, `Webcam_Prefix`, `Wherigo_Prefix`
 
     * These codes specify what will replace `%C` format codes.  If you do not change them, a default one-letter code is assigned for each prefix.  See the sample settings file below.
 
 * `Waypoint_Format`, `Desc_Format`
 
-    * This determines the format used to rewrite the name and description tags in the GPX file.  If one is not specified, no change will be made for that one tag.  The name of the waypoint when you load it on your GPS is the "name" tag, and that is changed with Waypoint_Format.  Likewise, the Desc_Format changes the "desc" tag, and that is used for the waypoint description in your GPS.  The format layout supports the format codes as described below.
+    * This determines the format used to rewrite the name and description tags in the GPX file.  If one is not specified, no change will be made for that one tag.  A blank Desc_Format empties the description, but a blank Waypoint_Format leaves the name alone.  The name of the waypoint when you load it on your GPS is the "name" tag, and that is changed with Waypoint_Format.  Likewise, the Desc_Format changes the "desc" tag, and that is used for the waypoint description in your GPS.  The format layout supports the format codes as described below.
 
 * `Waypoint_Max_Length`, `Desc_Max_Length`
 
@@ -180,8 +183,8 @@ The output GPX file is where the rewritten GPX file will be saved.  If not speci
 
 * `Found`, `Not_Found`, `TYPE_Found`, `TYPE_Not_Found`, `TYPE_SIZE_Found`, `TYPE_SIZE_Not_Found`
     * Specifies the default symbols for geocaches that are found and ones that are not found.  Rules are checked from most specific to least specific, so if you have a traditional micro cache that was not yet found, it will check for "Traditional_Micro_Not_Found", then "Traditional_Not_Found" and finally "Not_Found".  If none of those settings are in the settings file, the symbol will not change.
-    * Types: Benchmark, CITO_Event, Earthcache, Event, Letterbox_Hybrid, Locationless, Mega, Multi, Project_APE, Traditional, Unknown, Virtual, Webcam
-    * Sizes: Large, Micro, Other, Regular, Small, Unknown, Virtual
+    * Types: Benchmark, CITO_Event, Community_Celebration, Earthcache, Event, GPS_Adventures, Giga, HQ, HQ_Block_Party, HQ_Celebration, Letterbox_Hybrid, Locationless, Mega, Multi, Project_APE, Traditional, Unknown, Virtual, Webcam, Wherigo
+    * Sizes: Large, Micro, Other, Regular, Small, Unknown, Virtual.  Caches with the size "Not chosen" use Unknown.
 
 
 ### Format Codes
@@ -203,7 +206,7 @@ Formats for waypoint names and descriptions can use the following special codes.
 * `%P`: Who placed the cache.  Example:  KB & Crew
 * `%p`: The first two letters of the waypoint code.  With a combination of `%p` and `%i` you have more control over splitting up the waypoint code if you want.  Example for GC1234: GC
 * `%S`: The size of the container.  Example:  Small
-* `%s`: The first letter of the size of the container.  Example: S
+* `%s`: The first letter of the size of the container, or U when the size is "Not chosen".  Example: S
 * `%T`: Terrain rating of the geocache.  Example: 3
 * `%t`: Terrain rating of the geocache as a single number from 1 to 9, based on the formula (terrain * 2) - 1.  Example for a rating of 3:  5
 * `%Y`: The cache type, spelled out.  Example:  Traditional Cache
@@ -270,8 +273,14 @@ Below are a few examples so you can understand how things are working with the f
     # This is the default code that is used when you use the %C format code.
     Benchmark_Prefix=X
     CITO_Event_Prefix=C
+    Community_Celebration_Prefix=E
     Earthcache_Prefix=G
     Event_Prefix=E
+    GPS_Adventures_Prefix=E
+    Giga_Prefix=E
+    HQ_Prefix=H
+    HQ_Block_Party_Prefix=E
+    HQ_Celebration_Prefix=E
     Letterbox_Hybrid_Prefix=B
     Locationless_Prefix=L
     Mega_Prefix=E
@@ -281,6 +290,7 @@ Below are a few examples so you can understand how things are working with the f
     Unknown_Prefix=U
     Virtual_Prefix=V
     Webcam_Prefix=W
+    Wherigo_Prefix=I
     
     # My own personal waypoint name and description formats, lengths,
     # and allowed characters.  This is tweaked for my own personal preferences
@@ -313,4 +323,4 @@ Below are a few examples so you can understand how things are working with the f
 License
 -------
 
-[GNU General Public License](doc/COPYING), version 3 or (at your option) any later version.
+[GNU General Public License](COPYING), version 3 or (at your option) any later version.

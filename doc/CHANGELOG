@@ -1,3 +1,15 @@
+1.4: Unreleased
+ * Added Wherigo, Giga-Event, Community Celebration, Geocaching HQ, HQ
+   Celebration, HQ Block Party and GPS Adventures Exhibit, including the names
+   that Geocaching.com used previously
+ * The size "Not chosen" is treated as Unknown by gpxfilter -size and by the %s
+   and TYPE_SIZE settings of gpxrewrite
+ * gpxfilter: Difficulties and terrains other than 1 to 5 in steps of 0.5 are
+   an error instead of being ignored or rounded
+ * gpxrewrite: Blank settings, such as "Bug_No=", replace the default.  A blank
+   Desc_Format empties the description; a blank Waypoint_Format is still ignored
+ * Moved the license to COPYING in the top directory
+
 1.3: 2026-12-23
  * Builds with current autotools, compilers and expat
  * Fixed reading past the end of memory for every file, for tags that appear

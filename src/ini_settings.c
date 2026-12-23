@@ -138,14 +138,11 @@ void ReadSettings(SettingsStruct **head, const char *filename)
 			}
 			DEBUG("Done removing whitespace");
 
-			// If we have something, save it.
-			if (*value_start != '\0')
-			{
-				DEBUG("Writing setting");
-				DEBUG(key_start);
-				DEBUG(value_start);
-				WriteSetting(head, key_start, value_start);
-			}
+			// The value may be blank, which replaces the default
+			DEBUG("Writing setting");
+			DEBUG(key_start);
+			DEBUG(value_start);
+			WriteSetting(head, key_start, value_start);
 		}
 	}
 

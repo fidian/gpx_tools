@@ -1,5 +1,5 @@
 AC_PREREQ([2.69])
-AC_INIT([gpx-tools], [1.3], [fidian@rumkin.com], [gpx-tools], [https://github.com/fidian/gpx_tools])
+AC_INIT([gpx-tools], [1.4], [fidian@rumkin.com], [gpx-tools], [https://github.com/fidian/gpx_tools])
 AM_INIT_AUTOMAKE([-Wall -Werror foreign])
 
 dnl Generated files are committed. Do not try to rebuild them just because git
