@@ -15,12 +15,6 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>
  */
 
-#ifdef EXPAT_XMLPARSE
-#include <xmlparse.h>
-#else
-#include <expat.h>
-#endif
-
 typedef struct waypointinfo
 {
 	char *WaypointXML;  // This is the one that actually gets data
@@ -30,7 +24,10 @@ typedef struct waypointinfo
 	int available, archived, bugs, in_log_type_tag;
 	int *len_ptr;
 
-	float lat, lon;
+	size_t xml_len;  // Length of WaypointXML
+	int depth;  // Number of open tags
+
+	double lat, lon;
 	int id;
 
 	int name_off, name_len;
@@ -68,3 +65,7 @@ void SwapWaypointString(Waypoint_Info *wpi, int offset, int len, char *str);
 int ChangeToSingleNumber(char *source, int slen);
 
 char *GetXMLNewline(void);
+
+// Use NULL as the filename for stdout
+FILE *OpenOutput(const char *filename);
+void CloseOutput(FILE *fp, const char *filename);

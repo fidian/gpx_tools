@@ -14,8 +14,6 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>
  */
-#define NEED_STDIO_H
-#define NEED_STRING_H
 #include "include.h"
 #include "ini_settings.h"
 #include "mem_str.h"
@@ -266,7 +264,7 @@ int main(int argc, char **argv)
 	FILE *fpin;
 	AppData *ad;
 	SettingsStruct *ss;
-	char *errmsg;
+	char *errmsg, *outfile;
 
 	ad = getMemory(sizeof(AppData));
 	WriteDefaultSizes(&(ad->sizes_map));
@@ -330,19 +328,8 @@ int main(int argc, char **argv)
 		fpin = stdin;
 	}
 
-	if (strcmp(argv[2], "-"))
-	{
-		ad->fpout = fopen(argv[2], "w");
-		if (! ad->fpout)
-		{
-			fprintf(stderr, "Error opening output file: %s\n", argv[2]);
-			exit(4);
-		}
-	}
-	else
-	{
-		ad->fpout = stdout;
-	}
+	outfile = strcmp(argv[2], "-") ? argv[2] : NULL;
+	ad->fpout = OpenOutput(outfile);
 
 	fputs("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n", ad->fpout);
 	ParseXML(fpin, &WaypointHandler, &NonWaypointHandler, (void *) ad);
@@ -353,10 +340,7 @@ int main(int argc, char **argv)
 		fclose(fpin);
 	}
 
-	if (ad->fpout != stdout)
-	{
-		fclose(ad->fpout);
-	}
+	CloseOutput(ad->fpout, outfile);
 
 	FreeAppData(&ad);
 

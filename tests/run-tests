@@ -1,0 +1,293 @@
+#!/bin/sh
+# Runs the programs against small, made up GPX files.
+# GPX_BIN can be set to the directory that contains the programs.
+# shellcheck disable=SC2016 # The formats have no shell variables
+
+LC_ALL=C
+export LC_ALL
+bin=${GPX_BIN:-$(cd "$(dirname "$0")/../src" && pwd)}
+dir=$(mktemp -d) || exit 1
+trap 'rm -rf "$dir"' EXIT
+cd "$dir" || exit 1
+count=0
+failed=0
+
+is() { # LABEL EXPECTED ACTUAL
+    count=$((count + 1))
+    if [ "$2" = "$3" ]; then
+        echo "ok $count - $1"
+    else
+        failed=$((failed + 1))
+        echo "not ok $count - $1"
+        printf 'expected: %s\n  actual: %s\n' "$2" "$3" | cut -c 1-400
+    fi
+}
+
+has() { # LABEL FILE TEXT
+    if grep -qF -e "$3" "$2"; then
+        is "$1" "$3" "$3"
+    else
+        is "$1" "$3" "$(cat "$2")"
+    fi
+}
+
+limit() { # SECONDS COMMAND...
+    perl -e 'alarm shift; exec @ARGV or exit 127' "$@"
+}
+
+# Writes a file with one cache.  Settings are in $name, $sym, $type, $extra...
+defaults() {
+    name=GCTEST sym=Geocache type=Multi-cache size=Large diff=1.5 terr=2
+    urlname="It's An Example - Test" extra='' attr='id="7" available="True" archived="False"'
+}
+
+wpt() {
+    cat <<END
+<wpt lat="10.5" lon="-20.25"><name>$name</name><desc>Old desc</desc><urlname>$urlname</urlname><sym>$sym</sym><type>Geocache|$type</type><groundspeak:cache $attr><groundspeak:name>GC name</groundspeak:name><groundspeak:placed_by>A &amp; B</groundspeak:placed_by><groundspeak:owner>Own</groundspeak:owner><groundspeak:type>$type</groundspeak:type><groundspeak:container>$size</groundspeak:container><groundspeak:difficulty>$diff</groundspeak:difficulty><groundspeak:terrain>$terr</groundspeak:terrain><groundspeak:encoded_hints></groundspeak:encoded_hints><groundspeak:logs><groundspeak:log><groundspeak:type>Found it</groundspeak:type></groundspeak:log><groundspeak:log><groundspeak:type>Found it</groundspeak:type></groundspeak:log><groundspeak:log><groundspeak:type>Didn't find it</groundspeak:type></groundspeak:log><groundspeak:log><groundspeak:type>Found it</groundspeak:type></groundspeak:log><groundspeak:log><groundspeak:type>Write note</groundspeak:type></groundspeak:log></groundspeak:logs></groundspeak:cache>$extra</wpt>
+END
+}
+
+gpx() { # XML
+    printf '<?xml version="1.0"?>\n<gpx>\n%s\n</gpx>\n' "$1" > in.gpx
+}
+
+rewrite() { # SETTINGS; result is out.gpx
+    printf '%b\n' "$1" > s.ini
+    rm -f out.gpx
+    limit 20 "$bin/gpxrewrite" s.ini in.gpx out.gpx 2> err
+}
+
+tag() { # NAME
+    sed -n "s,.*<$1>\\(.*\\)</$1>.*,\\1,p" out.gpx
+}
+
+format() { # LABEL EXPECTED FORMAT [SETTINGS]
+    gpx "$(wpt)"
+    rewrite "Waypoint_Format=$3\n${4-}"
+    is "$1" "$2" "$(tag name)"
+}
+
+valid() { # LABEL FILE
+    "$bin/gpxinfo" "$2" > /dev/null 2> err
+    is "$1" "0" "$?$(head -n 3 err)"
+}
+
+### gpxinfo
+defaults
+gpx "$(wpt; name=GCTWO size=Micro diff=4.5; wpt)"
+"$bin/gpxinfo" in.gpx > out
+is 'gpxinfo: report' 'Waypoints:  2
+Available:  2
+Archived:  0
+ID Range:  7 - 7
+Latitude Range:  10.500000 - 10.500000
+Longitude Range:  -20.250000 - -20.250000
+Difficulty Counts:
+	1.5:  1
+	4.5:  1
+Terrain Counts:
+	2:  2
+Type Counts:
+	Multi-cache:  2
+Size Counts:
+	Large:  1
+	Micro:  1' "$(cat out)"
+is 'gpxinfo: stdin' "$(cat out)" "$("$bin/gpxinfo" - < in.gpx)"
+
+gpx '<wpt lat="90" lon="180"/><wpt lat="-90" lon="-180"/><wpt lat=" +12.345678" lon="-123.456789"/><wpt lat="nan" lon="0x10"/>'
+"$bin/gpxinfo" in.gpx > out
+has 'gpxinfo: poles' out 'Latitude Range:  -90.000000 - 90.000000'
+has 'gpxinfo: antimeridian' out 'Longitude Range:  -180.000000 - 180.000000'
+gpx '<wpt lat=" +12.345678" lon="-123.456789"/>'
+"$bin/gpxinfo" in.gpx > out
+has 'gpxinfo: plus sign and space' out 'Latitude Range:  12.345678 - 12.345678'
+has 'gpxinfo: coordinate precision' out 'Longitude Range:  -123.456789 - -123.456789'
+gpx ''
+"$bin/gpxinfo" in.gpx > out
+has 'gpxinfo: no waypoints' out 'Waypoints:  0'
+attr='id="16777217"'
+gpx "$(wpt)"
+"$bin/gpxinfo" in.gpx > out
+has 'gpxinfo: large ID is exact' out 'ID Range:  16777217 - 16777217'
+attr='id="99999999999999999999"'
+gpx "$(wpt)"
+"$bin/gpxinfo" in.gpx > out 2>&1
+has 'gpxinfo: ID out of range is ignored' out 'ID Range:  0 - 0'
+
+### Hostile and broken files
+defaults
+printf '<gpx><wpt lat="1" lon="2"><name>x' > in.gpx
+"$bin/gpxinfo" in.gpx > /dev/null 2>&1
+is 'truncated file is an error' 6 $?
+: > in.gpx
+"$bin/gpxinfo" in.gpx > /dev/null 2>&1
+is 'empty file is an error' 6 $?
+
+long=$(perl -e 'print "x" x 5000')
+gpx "<wpt><name>$long</name><name>b</name></wpt>"
+rewrite 'Waypoint_Format=%N new'
+has 'repeated tag: the last is changed, nothing is lost' out.gpx '</name><name> new</name></wpt>'
+gpx '<wpt><name>foo<b>x</b>bar</name></wpt>'
+rewrite 'Waypoint_Format=new'
+valid 'tag inside of a name' out.gpx
+
+perl -e 'print "<gpx><wpt><name>a</name>", "<a>" x 400000, "</a>" x 400000, "</wpt></gpx>"' > in.gpx
+limit 20 "$bin/gpxinfo" in.gpx > out 2>&1
+is 'deep nesting' 0 $?
+perl -e 'print "<gpx><wpt><name>", "&amp;" x 1000000, "</name></wpt></gpx>"' > in.gpx
+limit 20 "$bin/gpxinfo" in.gpx > out 2>&1
+is 'very long name' 0 $?
+perl -e 'print "<gpx a=\"", "&amp;" x 1000000, "\"/>"' > in.gpx
+limit 20 "$bin/gpxfilter" in.gpx out.gpx > out 2>&1
+is 'very long attribute' 0 $?
+
+echo SECRET > secret
+printf '<!DOCTYPE gpx [<!ENTITY x SYSTEM "file://%s/secret">]><gpx><wpt><name>&x;</name></wpt></gpx>' "$dir" > in.gpx
+"$bin/gpxfilter" in.gpx - > out 2>&1
+is 'external entities are not read' '' "$(grep SECRET out)"
+perl -e 'print "<!DOCTYPE gpx [<!ENTITY a0 \"aaaaaaaaaa\">";
+    printf "<!ENTITY a%d \"%s\">", $_, "&a@{[$_ - 1]};" x 10 for 1 .. 9;
+    print "]><gpx><wpt><name>&a9;</name></wpt></gpx>"' > in.gpx
+limit 60 "$bin/gpxinfo" in.gpx > /dev/null 2>&1
+is 'entity expansion is refused' 6 $?
+
+# MALLOC_PERTURB_ makes glibc fill new memory with newlines
+printf '<gpx><wpt><name>a</name></wpt></gpx>' > in.gpx
+echo 'Waypoint_Format=a%nb' > s.ini
+MALLOC_PERTURB_=245 "$bin/gpxrewrite" s.ini in.gpx > out
+has 'newline detection stays inside of the buffer' out "$(printf 'a\r')"
+printf '<gpx>\n</gpx>' > in.gpx
+"$bin/gpxrewrite" s.ini in.gpx > out
+is 'newline detection: LF' '' "$(tr -dc '\r' < out)"
+
+### Escaping
+defaults
+printf '<gpx creator="a&lt;b&quot;&amp;&#10;c"><metadata><name>A &amp; B &lt;</name></metadata></gpx>' > in.gpx
+"$bin/gpxfilter" in.gpx out.gpx
+has 'attributes are escaped' out.gpx '<gpx creator="a&lt;b&quot;&amp;&#10;c">'
+has 'text outside of waypoints is escaped' out.gpx '<name>A &amp; B &lt;</name>'
+valid 'gpxfilter writes valid XML' out.gpx
+
+### gpxfilter
+filter() { # LABEL EXPECTED ARGS...
+    label=$1 expected=$2
+    shift 2
+    "$bin/gpxfilter" in.gpx out.gpx "$@"
+    is "$label" "$expected" "$(grep -o 'GC[A-Z]*</name>' out.gpx | sed 's,</name>,,' | tr '\n' ' ')"
+}
+gpx "$(name=GCA wpt; name=GCB diff=2 terr=5 size=Micro type='Traditional Cache'; wpt; name=GCC diff=5 terr=1 size=Virtual type='Virtual Cache'; wpt)"
+filter 'gpxfilter: no filters' 'GCA GCB GCC '
+filter 'gpxfilter: -mindiff' 'GCB GCC ' -mindiff 2
+filter 'gpxfilter: -maxdiff' 'GCA ' -maxdiff 1.5
+filter 'gpxfilter: -minterr' 'GCB ' -minterr 4.5
+filter 'gpxfilter: -maxterr' 'GCC ' -maxterr 1
+filter 'gpxfilter: -size' 'GCA GCB ' -size msrl
+filter 'gpxfilter: -type' 'GCB GCC ' -type tv
+filter 'gpxfilter: combined' 'GCB ' -type TV -maxdiff 3
+# The environment follows the arguments in memory
+gpx "$(diff=2 wpt)"
+env -i A5=5 "$bin/gpxfilter" in.gpx out.gpx -mindiff 2.5
+is 'gpxfilter: half ratings' '' "$(grep GCTEST out.gpx)"
+"$bin/gpxfilter" in.gpx out.gpx -bogus > /dev/null 2>&1
+is 'gpxfilter: unknown argument' 1 $?
+
+### Overwriting files
+defaults
+gpx "$(wpt)"
+"$bin/gpxfilter" in.gpx out.gpx
+"$bin/gpxfilter" in.gpx in.gpx 2> err
+is 'gpxfilter: output may be the input' "$(cat out.gpx)" "$(cat in.gpx)"
+gpx "$(wpt)"
+rewrite 'Waypoint_Format=%I'
+"$bin/gpxrewrite" s.ini in.gpx in.gpx 2> err
+is 'gpxrewrite: output may be the input' "$(cat out.gpx)" "$(cat in.gpx)"
+echo precious > out.gpx
+echo '<gpx><broken></gpx>' > in.gpx
+"$bin/gpxfilter" in.gpx out.gpx 2> err
+is 'gpxfilter: errors keep the old output' precious "$(cat out.gpx)"
+"$bin/gpxrewrite" s.ini in.gpx out.gpx 2> err
+is 'gpxrewrite: errors keep the old output' precious "$(cat out.gpx)"
+if [ -c /dev/full ]; then
+    gpx "$(wpt)"
+    "$bin/gpxfilter" in.gpx - > /dev/full 2> err
+    is 'gpxfilter: full disk is an error' 4 $?
+    "$bin/gpxrewrite" s.ini in.gpx /dev/full 2> err
+    is 'gpxrewrite: full disk is an error' 4 $?
+fi
+
+### gpxrewrite, starting with the examples in README.md
+defaults
+readme='Waypoint_Max_Length=10\nWaypoint_Allowed_Chars=!@#$%^&*()_\nBug_Yes=B\nBug_No=_'
+gpx "$(wpt)"
+rewrite 'Bug_No=_'
+is 'no format: name' GCTEST "$(tag name)"
+is 'no format: desc is unchanged' 'Old desc' "$(tag desc)"
+format 'README: %I %b' 'TEST _' '%I %b' "$readme"
+format 'README: %N' 'Its An Exa' '%N' "$readme"
+format 'README: %I %Y0 %s' 'TEST Mul L' '%I %Y0 %s' "$readme"
+format 'README: garbage in' 'garbage in' 'garbage in' "$readme"
+format 'README: %N without a length' 'It&apos;s An Example - Test' '%N'
+format 'README: numbers' 'YM 2=1.5 3=2' '%a%C %d=%D %t=%T'
+format 'README: escapes' 'FFD - %L3 - FFDFW3' '%L3 - %%L3 - %L%3'
+format 'README: invalid codes' '%G%A%R%B%A%G%E out' '%G%A%R%B%A%G%E out'
+format 'percent at the end' '100%' '100%'
+format '%p is two characters' 'GC-TEST' '%p-%i'
+format '%f when not found' N '%f'
+sym='Geocache Found'
+format '%f when found' Y '%f'
+defaults
+format 'empty value' '[]' '[%h]'
+format 'values are not escaped twice' 'A &amp; B' '%P'
+type='A &amp; B'
+format 'type is not escaped twice' 'A &amp; B' '%Y'
+type='Project APE Cache'
+format 'Project APE prefix' A '%C'
+type='Letterbox Hybrid'
+format 'Letterbox prefix' B '%C'
+defaults
+urlname='&amp;lt;'
+format 'unescaped only once' '&amp;lt;' '%N'
+urlname=$(printf 'abc\303\251d')
+format 'length does not split a character' abc '%N4'
+format 'whole characters are kept' "$urlname" '%N'
+format 'automatic size without a maximum' "$urlname" '%N0'
+format 'maximum does not split a character' abc '%N' 'Waypoint_Max_Length=4'
+format 'huge lengths' "$urlname" '%N99999999999999999999' 'Waypoint_Max_Length=99999999999999999999'
+defaults
+format 'invalid bytes in settings' ab 'a\0377b'
+
+name='A &amp; B'
+gpx "$(wpt)"
+rewrite 'Desc_Format=%N'
+is 'no format: name is not escaped twice' 'A &amp; B' "$(tag name)"
+defaults
+gpx "$(wpt)"
+rewrite 'Waypoint_Format=x\nDesc_Format=%I'
+is 'desc uses the original name' TEST "$(tag desc)"
+rewrite 'Not_Found=A & <B>\nMulti_Found=no'
+is 'symbol is escaped' 'A &amp; &lt;B&gt;' "$(tag sym)"
+rewrite 'Not_Found=a\nMulti_Not_Found=b\nMulti_Large_Not_Found=c'
+is 'symbol: most specific' c "$(tag sym)"
+rewrite 'Not_Found=a\nMulti_Not_Found=b'
+is 'symbol: type' b "$(tag sym)"
+sym='Flag, Blue'
+gpx "$(wpt)"
+rewrite 'Not_Found=a'
+is 'other symbols are unchanged' 'Flag, Blue' "$(tag sym)"
+gpx '<wpt lat="1" lon="2"><sym>Waypoint</sym><type>Waypoint|Parking Area</type></wpt>'
+rewrite 'Waypoint_Parking=Car\nWaypoint_Format=new'
+has 'waypoint without a name' out.gpx "$(printf '\n<wpt lat="1" lon="2"><sym>Car</sym>')"
+is 'nothing is written before the waypoint' '' "$(grep '^new' out.gpx)"
+gpx '<wpt><name>a</name><groundspeak:cache><groundspeak:logs><groundspeak:log><groundspeak:type/><groundspeak:text>zed</groundspeak:text></groundspeak:log></groundspeak:logs></groundspeak:cache></wpt>'
+rewrite 'Waypoint_Format=[%L]'
+is 'log without a type' '[]' "$(tag name)"
+
+mkdir settings
+limit 5 "$bin/gpxrewrite" settings in.gpx > /dev/null 2>&1
+is 'settings is a directory' 10 $?
+"$bin/gpxrewrite" missing.ini in.gpx > /dev/null 2>&1
+is 'settings is missing' 10 $?
+
+echo "1..$count"
+echo "$failed failed"
+[ "$failed" -eq 0 ]

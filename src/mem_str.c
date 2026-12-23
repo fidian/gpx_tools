@@ -14,32 +14,28 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>
  */
-#define NEED_CTYPE_H
-#define NEED_STDIO_H
-#define NEED_STDLIB_H
-#define NEED_STRING_H
 #include "include.h"
 
-#define STRING_CHUNK_SIZE 256
+// The smallest allocation for a dynamic string
+#define STRING_MIN_SIZE 256
+
+// Strings longer than this are refused, which keeps every length and offset
+// in the program safely inside of an int.
+#define STRING_MAX_LEN (1024 * 1024 * 1024)
 
 
 // Allocates memory, may exit if memory can not be allocated.
 // Also clears out the memory so it is always filled with NULLs.
-void *getMemory(int size)
+void *getMemory(size_t size)
 {
 	void *memptr;
 
-	memptr = malloc(size);
+	memptr = calloc(1, size);
 	if (! memptr) 
 	{
 		fprintf(stderr, "Unable to allocate memory!\n");
 		exit(20);
 	}
-#ifdef HAVE_MEMSET
-	memset(memptr, 0, size);
-#else
-#error NO MEMSET
-#endif
 
 	return memptr;
 }
@@ -58,53 +54,73 @@ void freeMemory(void **memory)
 }
 
 
-// Dynamically appends slen bytes of src to dest.
-// dest must be a dynamically allocated string or NULL to allocate memory.
-// If src is NULL, no change is made.  If slen is 0, no change is made.
-// The dest pointer may be changed to a new memory location if it needs
-// to be resized.
-// Allocates memory in chunks for better efficiency.
-void AppendStringN(char **dest, const char *src, const int slen)
+// Returns how many bytes are allocated for a dynamic string of this length.
+// Sizes double so repeatedly appending to a string is not quadratic.
+static size_t StringCapacity(size_t len)
 {
+	size_t capacity = STRING_MIN_SIZE;
+
+	while (capacity <= len)
+	{
+		capacity *= 2;
+	}
+
+	return capacity;
+}
+
+
+// Appends up to slen bytes of src to dest, whose current length is dlen.
+// Returns the new length.  See AppendStringN.
+size_t AppendStringAt(char **dest, size_t dlen, const char *src, size_t slen)
+{
+	const char *end;
 	char *newdest;
-	int dlen, newlen;
-	int old_blocks, new_blocks;
+	size_t capacity;
 
 	if (src == NULL)
 	{
-		DEBUG("src is null");
-		return;
+		return dlen;
 	}
 
-	if (*dest == NULL)
+	end = memchr(src, '\0', slen);
+	if (end != NULL)
 	{
-		dlen = 0;
-		old_blocks = 0;
-	}
-	else
-	{
-		dlen = strlen(*dest);
-		old_blocks = 1 + (dlen / STRING_CHUNK_SIZE);
+		slen = end - src;
 	}
 
-	newlen = dlen + slen + 1;
-	new_blocks = 1 + (newlen / STRING_CHUNK_SIZE);
-
-	if (new_blocks != old_blocks) 
+	if (slen > STRING_MAX_LEN || dlen + slen > STRING_MAX_LEN)
 	{
-		// realloc doesn't seem work for me.  Inept programmer?
-		newdest = getMemory(new_blocks * STRING_CHUNK_SIZE);
-		newdest[0] = '\0';
-		if (*dest != NULL) 
+		fprintf(stderr, "Element is too large!\n");
+		exit(20);
+	}
+
+	capacity = StringCapacity(dlen + slen);
+	if (*dest == NULL || capacity != StringCapacity(dlen))
+	{
+		newdest = realloc(*dest, capacity);
+		if (! newdest)
 		{
-			strcpy(newdest, *dest);
+			fprintf(stderr, "Unable to allocate memory!\n");
+			exit(20);
 		}
-		freeMemory((void **) dest);
-
 		*dest = newdest;
 	}
 
-	strncat(*dest, src, slen);
+	memcpy(*dest + dlen, src, slen);
+	(*dest)[dlen + slen] = '\0';
+
+	return dlen + slen;
+}
+
+
+// Dynamically appends slen bytes of src to dest.
+// dest must be a dynamically allocated string or NULL to allocate memory.
+// If src is NULL, no change is made.  Copying stops at a NUL in src.
+// The dest pointer may be changed to a new memory location if it needs
+// to be resized.
+void AppendStringN(char **dest, const char *src, size_t slen)
+{
+	AppendStringAt(dest, *dest == NULL ? 0 : strlen(*dest), src, slen);
 }
 
 
@@ -112,13 +128,10 @@ void AppendStringN(char **dest, const char *src, const int slen)
 // Returns if src is NULL.
 void AppendString(char **dest, const char *src)
 {
-	int slen;
-
 	if (src == NULL)
 		return;
 
-	slen = strlen(src);
-	AppendStringN(dest, src, slen);
+	AppendStringN(dest, src, strlen(src));
 }
 
 
@@ -127,7 +140,7 @@ void LowercaseString(char *s)
 {
 	while (*s != '\0')
 	{
-		*s = tolower((int) *s);
+		*s = tolower((unsigned char) *s);
 		s ++;
 	}
 }
@@ -138,18 +151,19 @@ void UppercaseString(char *s)
 {
 	while (*s != '\0')
 	{
-		*s = toupper((int) *s);
+		*s = toupper((unsigned char) *s);
 		s ++;
 	}
 }
 
 
 // Replaces all occurances of "from" with "to" in "where"
-// Returns 0 on success, 1 on failure
+// Returns the number of replacements
 int StringReplace(char **where, const char *from, const char *to)
 {
 	char *out = NULL, *start;
-	int i, fl, replaced;
+	size_t i, fl, tl, out_len = 0;
+	int replaced;
 
 	if (*where == NULL)
 	{
@@ -157,6 +171,7 @@ int StringReplace(char **where, const char *from, const char *to)
 	}
 
 	fl = strlen(from);
+	tl = strlen(to);
 	start = *where;
 	replaced = 0;
 	i = 0;
@@ -166,8 +181,8 @@ int StringReplace(char **where, const char *from, const char *to)
 		if (start[i] == *from && strncmp(&(start[i]), from, fl) == 0)
 		{
 			// Found the string.
-			AppendStringN(&out, start, i);
-			AppendString(&out, to);
+			out_len = AppendStringAt(&out, out_len, start, i);
+			out_len = AppendStringAt(&out, out_len, to, tl);
 			start += i + fl;
 			i = 0;
 			replaced ++;
@@ -183,7 +198,7 @@ int StringReplace(char **where, const char *from, const char *to)
 		return 0;
 	}
 
-	AppendString(&out, start);
+	AppendStringAt(&out, out_len, start, i);
 	freeMemory((void **) where);
 	*where = out;
 
@@ -192,7 +207,7 @@ int StringReplace(char **where, const char *from, const char *to)
 
 
 // Strings to encode/decode in HTML
-// "&" must be first for HTMLEscapeString()
+// "&" must be first when escaping and last when unescaping
 static char *HTMLEscaped[] = { "&amp;", "&lt;", "&gt;", 
 	"&quot;", "&apos;", "" };
 static char *HTMLUnescaped[] = { "&", "<", ">", 
@@ -212,16 +227,25 @@ void HTMLEscapeString(char **s)
 }
 
 
-// Takes the dynamic string s and converts the following characters:
-// & - &amp;   > - &gt;      ' - &apos;
-// < - &lt;    " - &quote;
+// Converts whitespace that an XML parser would otherwise turn into plain
+// spaces when it is inside of an attribute.
+void HTMLEscapeAttribute(char **s)
+{
+	HTMLEscapeString(s);
+	StringReplace(s, "\t", "&#9;");
+	StringReplace(s, "\n", "&#10;");
+	StringReplace(s, "\r", "&#13;");
+}
+
+
+// The opposite of HTMLEscapeString.
 // s will be changed to the new string pointer if a change needed to
 // be made.
 void HTMLUnescapeString(char **s)
 {
 	int i;
 
-	for (i = 0; HTMLEscaped[i][0] != '\0'; i ++)
+	for (i = 4; i >= 0; i --)
 	{
 		StringReplace(s, HTMLEscaped[i], HTMLUnescaped[i]);
 	}
@@ -268,7 +292,7 @@ void AutoSizeString(char *s, int max)
 			{
 				in_auto = 0;
 			}
-			else if ((unsigned char) s[i - 1] != 0xFF)
+			else if (i > 0 && (unsigned char) s[i - 1] != 0xFF)
 			{
 				s[i] = 0xFF;
 				len --;
@@ -298,34 +322,105 @@ void AutoSizeString(char *s, int max)
 }
 
 
-// Quick number parsing routine
-float ParseNumber(char *s)
+// Returns the length of the valid XML character at s or 0 if it is invalid.
+static int XMLCharLength(const unsigned char *s)
 {
-	float sign = 1;
-	float value = 0;
-	float factor = 0.1;
+	unsigned long c;
+	int i, len;
 
-	if (*s == '-')
+	if (s[0] < 0x80)
 	{
-		sign = -1;
-		s ++;
+		return s[0] >= ' ' || s[0] == '\t' || s[0] == '\r' || s[0] == '\n';
 	}
-	while (*s >= '0' && *s <= '9')
+
+	if (s[0] >= 0xC2 && s[0] <= 0xDF)
 	{
-		value *= 10;
-		value += *s - '0';
-		s ++;
+		len = 2;
+		c = s[0] & 0x1F;
 	}
-	if (*s == '.')
+	else if (s[0] >= 0xE0 && s[0] <= 0xEF)
 	{
-		s ++;
-		while (*s >= '0' && *s <= '9')
+		len = 3;
+		c = s[0] & 0x0F;
+	}
+	else if (s[0] >= 0xF0 && s[0] <= 0xF4)
+	{
+		len = 4;
+		c = s[0] & 0x07;
+	}
+	else
+	{
+		return 0;
+	}
+
+	for (i = 1; i < len; i ++)
+	{
+		// This also stops at the end of the string
+		if ((s[i] & 0xC0) != 0x80)
 		{
-			value += factor * (*s - '0');
-			factor /= 10;
+			return 0;
+		}
+		c = (c << 6) | (s[i] & 0x3F);
+	}
+
+	if ((len == 3 && c < 0x800) || (len == 4 && c < 0x10000) ||
+			(c >= 0xD800 && c <= 0xDFFF) || c == 0xFFFE || c == 0xFFFF ||
+			c > 0x10FFFF)
+	{
+		return 0;
+	}
+
+	return len;
+}
+
+
+// Removes everything that is not allowed in a UTF-8 XML file, such as
+// characters that were cut in half.  Don't pass NULL.
+void CleanXMLString(char *s)
+{
+	char *out = s;
+	int len;
+
+	while (*s != '\0')
+	{
+		len = XMLCharLength((unsigned char *) s);
+		if (len == 0)
+		{
 			s ++;
 		}
+		while (len > 0)
+		{
+			*out = *s;
+			out ++;
+			s ++;
+			len --;
+		}
+	}
+	*out = '\0';
+}
+
+
+// Parses a decimal number.  Returns 0 if there isn't one.
+double ParseNumber(const char *s)
+{
+	const char *digits;
+
+	while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n')
+	{
+		s ++;
 	}
 
-	return sign * value;
+	// strtod also accepts "nan", "inf" and hexadecimal
+	digits = s;
+	if (*digits == '-' || *digits == '+')
+	{
+		digits ++;
+	}
+	if ((*digits != '.' && (*digits < '0' || *digits > '9')) ||
+			(digits[0] == '0' && (digits[1] == 'x' || digits[1] == 'X')))
+	{
+		return 0;
+	}
+
+	return strtod(s, NULL);
 }

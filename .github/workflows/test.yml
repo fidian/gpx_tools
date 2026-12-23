@@ -1,0 +1,46 @@
+name: Test
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: GCC
+            os: ubuntu-latest
+            cc: gcc
+            cflags: -O2 -Werror
+            target: distcheck
+          - name: Clang with ASan and UBSan
+            os: ubuntu-latest
+            cc: clang
+            cflags: -g -O1 -Werror -fsanitize=address,undefined -fno-sanitize-recover=all
+            target: check
+          - name: macOS
+            os: macos-latest
+            cc: clang
+            cflags: -O2 -Werror
+            target: check
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libexpat1-dev
+      - run: ./configure CC="$CC" CFLAGS="$CFLAGS"
+        env:
+          CC: ${{ matrix.cc }}
+          CFLAGS: ${{ matrix.cflags }}
+      - run: make ${{ matrix.target }}
+      - if: failure()
+        run: cat tests/*.log || true

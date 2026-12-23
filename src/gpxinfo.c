@@ -14,9 +14,6 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>
  */
-#define NEED_STDIO_H
-#define NEED_STDLIB_H
-#define NEED_STRING_H
 #include "include.h"
 #include "mem_str.h"
 #include "waypoint.h"
@@ -39,9 +36,9 @@ typedef struct app_data
 	int archived;
 	int id_set, id_min, id_max;
 	int lat_set;
-	float lat_min, lat_max;
+	double lat_min, lat_max;
 	int lon_set;
-	float lon_min, lon_max;
+	double lon_min, lon_max;
 	TypeTally *difficulty;
 	TypeTally *terrain;
 	TypeTally *type;
@@ -100,7 +97,6 @@ void IncrementType(TypeTally **head, char *key, int key_len)
 void WaypointHandler(Waypoint_Info *wpi, void *extra_data)
 {
 	AppData *ad = (AppData *) extra_data;
-	int i;
 
 	ad->waypoints ++;
 	if (wpi->available) 
@@ -184,7 +180,7 @@ void WaypointHandler(Waypoint_Info *wpi, void *extra_data)
 // sort_order = 0 for type, 1 for count
 void ShowTypeCount(char *label, TypeTally **head, int sort_order)
 {
-	TypeTally *node, *prev, *bestnode, *bestprev;
+	TypeTally *node, *prev, *bestnode, *bestprev = NULL;
 	printf("%s Counts:\n", label);
 	while (*head != NULL)
 	{
@@ -242,7 +238,6 @@ int main(int argc, char **argv)
 {
 	FILE *fpin;
 	AppData *ad;
-	int i;
 
 	if (argc != 2)
 	{

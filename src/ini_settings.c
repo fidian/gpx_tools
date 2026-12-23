@@ -14,9 +14,6 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>
  */
-#define NEED_STDIO_H
-#define NEED_STDLIB_H
-#define NEED_STRING_H
 #include "include.h"
 #include "ini_settings.h"
 #include "mem_str.h"
@@ -89,7 +86,7 @@ void ReadSettings(SettingsStruct **head, const char *filename)
 
 	DEBUG("Allocating memory for buffer");
 	buffer = getMemory(SETTING_LINE_LEN);
-	while (! feof(fp))
+	while (! feof(fp) && ! ferror(fp))
 	{
 		ReadLine(buffer, SETTING_LINE_LEN, fp);
 
@@ -113,6 +110,10 @@ void ReadSettings(SettingsStruct **head, const char *filename)
 
 		// Find the value beginning and trim end of the key and
 		// the beginning of the value
+		if (*key_start == '\0')
+		{
+			continue;
+		}
 		value_start = key_start + 1;
 		while (*value_start != '=' && *value_start != '\0')
 		{
@@ -146,6 +147,12 @@ void ReadSettings(SettingsStruct **head, const char *filename)
 				WriteSetting(head, key_start, value_start);
 			}
 		}
+	}
+
+	if (ferror(fp))
+	{
+		fprintf(stderr, "Error reading settings file: %s\n", filename);
+		exit(10);
 	}
 
 	DEBUG("Freeing memory");

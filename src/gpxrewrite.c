@@ -14,9 +14,6 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>
  */
-#define NEED_STDIO_H
-#define NEED_STDLIB_H
-#define NEED_STRING_H
 #include "include.h"
 #include "ini_settings.h"
 #include "mem_str.h"
@@ -68,13 +65,50 @@ char *GetFormattedCacheType(Waypoint_Info *wpi)
 		freeMemory((void **) &formattedType);
 		AppendString(&formattedType, "CITO_Event");
 	}
-	else if (strcmp(formattedType, "Letterbox") == 0 ||
-			strcmp(formattedType, "Project") == 0)
+	else if (strcmp(formattedType, "Letterbox") == 0)
 	{
-		formattedType[i] = '_';
+		AppendString(&formattedType, "_Hybrid");
+	}
+	else if (strcmp(formattedType, "Project") == 0)
+	{
+		AppendString(&formattedType, "_APE");
 	}
 
 	return formattedType;
+}
+
+
+// Appends the text of a tag without any XML escaping
+static void AppendText(char **dest, Waypoint_Info *wpi, int offset, int len)
+{
+	char *text = NULL;
+
+	AppendStringN(&text, &(wpi->WaypointXML[offset]), len);
+	HTMLUnescapeString(&text);
+	AppendString(dest, text);
+	freeMemory((void **) &text);
+}
+
+
+// Geocaching.com marks caches you found by using a different symbol
+static int IsFound(Waypoint_Info *wpi)
+{
+	const char *found = "Geocache Found";
+
+	return wpi->sym_len == (int) strlen(found) &&
+			strncmp(&(wpi->WaypointXML[wpi->sym_off]), found, wpi->sym_len) == 0;
+}
+
+
+// Adds a digit to the end of a number, refusing to overflow
+static int AddDigit(int number, char digit)
+{
+	if (number > (INT_MAX - 9) / 10)
+	{
+		return number;
+	}
+
+	return number * 10 + digit - '0';
 }
 
 
@@ -116,7 +150,7 @@ char *AssembleFormat(Waypoint_Info *wpi, AppData *ad,
 	// 
 	// Anything else is copied verbatim
 
-	int length, i, j, k, max_length, should_escape, strip_ws;
+	int length, i, j, k, max_length, strip_ws;
 	char *out = NULL, *lastEnd, *current, *tmp = NULL, *tmp2 = NULL;
 	char c, *allowed;
 
@@ -135,8 +169,7 @@ char *AssembleFormat(Waypoint_Info *wpi, AppData *ad,
 		i = 0;
 		while (tmp2[i] >= '0' && tmp2[i] <= '9')
 		{
-			max_length *= 10;
-			max_length += tmp2[i] - '0';
+			max_length = AddDigit(max_length, tmp2[i]);
 			i ++;
 		}
 	}
@@ -144,7 +177,6 @@ char *AssembleFormat(Waypoint_Info *wpi, AppData *ad,
 
 	lastEnd = Format;
 	current = Format;
-	should_escape = 1;
 	DEBUG("AssembleFormat");
 	while (*current != '\0')
 	{
@@ -201,9 +233,7 @@ char *AssembleFormat(Waypoint_Info *wpi, AppData *ad,
 
 				case 'D': // Difficulty, full string
 					DEBUG("AssembleFormat D");
-					AppendStringN(&tmp, 
-							&(wpi->WaypointXML[wpi->difficulty_off]),
-							wpi->difficulty_len);
+					AppendText(&tmp, wpi, wpi->difficulty_off, wpi->difficulty_len);
 					break;
 
 				case 'd': // Difficulty, as single digit
@@ -216,7 +246,7 @@ char *AssembleFormat(Waypoint_Info *wpi, AppData *ad,
 
 				case 'f': // Found it
 					DEBUG("AssembleFormat f");
-					if (wpi->available) 
+					if (IsFound(wpi))
 					{
 						AppendString(&tmp, GetSetting(ad->settings, "Found_Yes"));
 					}
@@ -229,18 +259,13 @@ char *AssembleFormat(Waypoint_Info *wpi, AppData *ad,
 				case 'h': // Hint, full text
 				case 'H': // Added to be consistent
 					DEBUG("AssembleFormat Hh");
-					AppendStringN(&tmp2, &(wpi->WaypointXML[wpi->hints_off]),
-							wpi->hints_len);
-					HTMLUnescapeString(&tmp2);
-					AppendString(&tmp, tmp2);
-					freeMemory((void **) &tmp2);
+					AppendText(&tmp, wpi, wpi->hints_off, wpi->hints_len);
 					break;
 
 				case 'I': // ID (the xxxx part of GCxxxx)
 					DEBUG("AssembleFormat I");
-					AppendStringN(&tmp, &(wpi->WaypointXML[wpi->name_off]),
-							wpi->name_len);
-					if (wpi->name_len > 2 && strncmp(tmp, "GC", 2) == 0)
+					AppendText(&tmp, wpi, wpi->name_off, wpi->name_len);
+					if (strlen(tmp) > 2 && strncmp(tmp, "GC", 2) == 0)
 					{
 						tmp[0] = ' ';
 						tmp[1] = ' ';
@@ -249,9 +274,8 @@ char *AssembleFormat(Waypoint_Info *wpi, AppData *ad,
 
 				case 'i': // Like %I except always removes 2 chars
 					DEBUG("AssembleFormat i");
-					AppendStringN(&tmp, &(wpi->WaypointXML[wpi->name_off]),
-							wpi->name_len);
-					if (wpi->name_len > 2)
+					AppendText(&tmp, wpi, wpi->name_off, wpi->name_len);
+					if (strlen(tmp) > 2)
 					{
 						tmp[0] = ' ';
 						tmp[1] = ' ';
@@ -272,45 +296,31 @@ char *AssembleFormat(Waypoint_Info *wpi, AppData *ad,
 				case 'N': // Cache name
 					DEBUG("AssembleFormat N");
 					// TODO: smart truncated - see doc/smart_truncation
-					AppendStringN(&tmp2, &(wpi->WaypointXML[wpi->urlname_off]),
-							wpi->urlname_len);
-					HTMLUnescapeString(&tmp2);
-					AppendString(&tmp, tmp2);
-					freeMemory((void **) &tmp2);
+					AppendText(&tmp, wpi, wpi->urlname_off, wpi->urlname_len);
 					break;
 
 				case 'O': // Owner, full name
 					DEBUG("AssembleFormat O");
-					AppendStringN(&tmp2, &(wpi->WaypointXML[wpi->owner_off]),
-							wpi->owner_len);
-					HTMLUnescapeString(&tmp2);
-					AppendString(&tmp, tmp2);
-					freeMemory((void **) &tmp2);
+					AppendText(&tmp, wpi, wpi->owner_off, wpi->owner_len);
 					break;
 
 				case 'P': // Placed by, full name
 					DEBUG("AssembleFormat P");
-					AppendStringN(&tmp2, &(wpi->WaypointXML[wpi->placedBy_off]),
-							wpi->placedBy_len);
-					HTMLUnescapeString(&tmp2);
-					AppendString(&tmp, tmp2);
-					freeMemory((void **) &tmp2);
+					AppendText(&tmp, wpi, wpi->placedBy_off, wpi->placedBy_len);
 					break;
 
 				case 'p': // Prefix; first 2 characters
 					DEBUG("AssembleFormat p");
-					AppendStringN(&tmp, &(wpi->WaypointXML[wpi->name_off]),
-							wpi->name_len);
-					if (wpi->name_len >= 2)
+					AppendText(&tmp, wpi, wpi->name_off, wpi->name_len);
+					if (strlen(tmp) > 2)
 					{
-						tmp[3] = ' ';
+						tmp[2] = '\0';
 					}
 					break;
 
 				case 'S': // Size, full string
 					DEBUG("AssembleFormat S");
-					AppendStringN(&tmp, &(wpi->WaypointXML[wpi->container_off]),
-							wpi->container_len);
+					AppendText(&tmp, wpi, wpi->container_off, wpi->container_len);
 					break;
 
 				case 's': // Size, first letter
@@ -330,8 +340,7 @@ char *AssembleFormat(Waypoint_Info *wpi, AppData *ad,
 
 				case 'T': // Terrain, full string
 					DEBUG("AssembleFormat T");
-					AppendStringN(&tmp, &(wpi->WaypointXML[wpi->terrain_off]),
-							wpi->terrain_len);
+					AppendText(&tmp, wpi, wpi->terrain_off, wpi->terrain_len);
 					break;
 
 				case 't': // Terrain, as single digit
@@ -344,8 +353,7 @@ char *AssembleFormat(Waypoint_Info *wpi, AppData *ad,
 
 				case 'Y': // Cache type, full name
 					DEBUG("AssembleFormat Y");
-					AppendStringN(&tmp, &(wpi->WaypointXML[wpi->type2_off]),
-							wpi->type2_len);
+					AppendText(&tmp, wpi, wpi->type2_off, wpi->type2_len);
 					break;
 
 				case '%': // Literals
@@ -371,7 +379,11 @@ char *AssembleFormat(Waypoint_Info *wpi, AppData *ad,
 			}
 			DEBUG(tmp);
 
-			current ++;
+			// A lone % could be at the end of the format
+			if (*current != '\0')
+			{
+				current ++;
+			}
 
 			// Remove beginning whitespace and strip invalid characters
 			i = 0;
@@ -432,8 +444,8 @@ char *AssembleFormat(Waypoint_Info *wpi, AppData *ad,
 				// Remove trailing whitespace
 				if (strip_ws) 
 				{
-					while (tmp[j] == '\t' || tmp[j] == '\r' || 
-							tmp[j] == '\n' || tmp[j] == ' ')
+					while (j >= 0 && (tmp[j] == '\t' || tmp[j] == '\r' || 
+							tmp[j] == '\n' || tmp[j] == ' '))
 					{
 						tmp[j] = '\0';
 						j --;
@@ -449,15 +461,14 @@ char *AssembleFormat(Waypoint_Info *wpi, AppData *ad,
 					length = 0;
 					while (*current >= '0' && *current <= '9')
 					{
-						length *= 10;
-						length += *current - '0';
+						length = AddDigit(length, *current);
 						current ++;
 					}
 				}
 				if (length > 0)
 				{
 					// Static length - Easy
-					if (strlen(tmp) > length)
+					if (strlen(tmp) > (size_t) length)
 						tmp[length] = '\0';
 				}
 
@@ -491,7 +502,6 @@ char *AssembleFormat(Waypoint_Info *wpi, AppData *ad,
 
 	if (! out) {
 		// Make an empty string to return in case there was nothing
-		c = 0x00;
 		DEBUG("Copy remaining characters - Empty");
 		AppendString(&out, "");
 	}
@@ -502,18 +512,22 @@ char *AssembleFormat(Waypoint_Info *wpi, AppData *ad,
 		DEBUG("Copy remaining characters - Resize");
 		AutoSizeString(out, max_length);
 
-		if (strlen(out) > max_length) 
+		if (strlen(out) > (size_t) max_length)
 		{
 			out[max_length] = '\0';
 		}
 	}
+
+	// Truncating, filtering and settings files in other character sets can
+	// leave bytes that would make the XML invalid
+	CleanXMLString(out);
 
 	return out;
 }
 
 
 // Static char or NULL if no change.
-// Needs to be HTML escaped.
+// The caller needs to escape it for XML.
 char *BuildSymTag(Waypoint_Info *wpi, AppData *ad)
 {
 	char *formattedType = NULL;
@@ -550,6 +564,14 @@ char *BuildSymTag(Waypoint_Info *wpi, AppData *ad)
 		freeMemory((void **) &formattedType);
 		freeMemory((void **) &symbol);
 		return value;
+	}
+
+	if (foundStatus == NULL)
+	{
+		// Some other symbol, such as one from a regular GPX file
+		freeMemory((void **) &formattedType);
+		freeMemory((void **) &symbol);
+		return NULL;
 	}
 
 	// TYPE_SIZE_FOUND
@@ -594,51 +616,49 @@ char *BuildSymTag(Waypoint_Info *wpi, AppData *ad)
 
 void WriteFormattedTags(Waypoint_Info *wpi, AppData *ad)
 {
-	char *format, *output = NULL;
+	char *format, *name = NULL, *desc = NULL, *sym = NULL;
 
+	// Build everything before changing anything because the format codes read
+	// from the same XML that gets changed.
 	format = GetSetting(ad->settings, "Waypoint_Format");
-	if (format != NULL)
+	if (format != NULL && wpi->name_off)
 	{
-		output = AssembleFormat(wpi, ad, format, "Waypoint");
+		name = AssembleFormat(wpi, ad, format, "Waypoint");
+		HTMLEscapeString(&name);
 	}
-	else
-	{
-		AppendStringN(&output, &(wpi->WaypointXML[wpi->name_off]),
-				wpi->name_len);
-	}
-
-	HTMLEscapeString(&output);
-	SwapWaypointString(wpi, wpi->name_off, wpi->name_len, output);
-	freeMemory((void **) &output);
 
 	format = GetSetting(ad->settings, "Desc_Format");
 	if (format != NULL)
 	{
-		output = AssembleFormat(wpi, ad, format, "Desc");
-	}
-	else
-	{
-		AppendStringN(&output, &(wpi->WaypointXML[wpi->gcname_off]),
-				wpi->gcname_len);
+		desc = AssembleFormat(wpi, ad, format, "Desc");
+		HTMLEscapeString(&desc);
 	}
 
-	HTMLEscapeString(&output);
+	AppendString(&sym, BuildSymTag(wpi, ad));
+	if (sym != NULL)
+	{
+		CleanXMLString(sym);
+		HTMLEscapeString(&sym);
+	}
+
+	// A NULL string makes no change
+	SwapWaypointString(wpi, wpi->name_off, wpi->name_len, name);
 
 	if (wpi->gcname_off) 
 	{
-		SwapWaypointString(wpi, wpi->gcname_off, wpi->gcname_len, output);
+		SwapWaypointString(wpi, wpi->gcname_off, wpi->gcname_len, desc);
 	}
 
 	if (wpi->desc_off)
 	{
-		SwapWaypointString(wpi, wpi->desc_off, wpi->desc_len, output);
+		SwapWaypointString(wpi, wpi->desc_off, wpi->desc_len, desc);
 	}
 
-	freeMemory((void **) &output);
+	SwapWaypointString(wpi, wpi->sym_off, wpi->sym_len, sym);
 
-	output = BuildSymTag(wpi, ad);
-	SwapWaypointString(wpi, wpi->sym_off, wpi->sym_len, output);
-	// Don't free this one
+	freeMemory((void **) &name);
+	freeMemory((void **) &desc);
+	freeMemory((void **) &sym);
 }
 
 
@@ -705,6 +725,7 @@ int main(int argc, char **argv)
 {
 	FILE *fpin;
 	AppData *ad;
+	char *outfile;
 
 	if (argc < 2 || argc > 4)
 	{
@@ -739,21 +760,8 @@ int main(int argc, char **argv)
 		fpin = stdin;
 	}
 
-	if (argc >= 4)
-	{
-		DEBUG("Opening output file");
-		ad->fpout = fopen(argv[3], "w");
-		if (! ad->fpout)
-		{
-			fprintf(stderr, "Error opening output file: %s\n", argv[3]);
-			exit(4);
-		}
-	}
-	else
-	{
-		DEBUG("Using stdout");
-		ad->fpout = stdout;
-	}
+	outfile = argc >= 4 ? argv[3] : NULL;
+	ad->fpout = OpenOutput(outfile);
 
 	DEBUG("Writing XML header");
 	fputs("<?xml version=\"1.0\" encoding=\"UTF-8\"?>", ad->fpout);
@@ -768,11 +776,7 @@ int main(int argc, char **argv)
 		fclose(fpin);
 	}
 
-	if (ad->fpout != stdout)
-	{
-		DEBUG("Closing output file");
-		fclose(ad->fpout);
-	}
+	CloseOutput(ad->fpout, outfile);
 
 	DEBUG("Freeing settings");
 	FreeSettings(&(ad->settings));

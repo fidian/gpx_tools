@@ -1,5 +1,10 @@
+AM_CFLAGS = -Wall -Wextra
+
 bin_PROGRAMS = gpxfilter gpxinfo gpxrewrite
 
-gpxfilter_SOURCES = gpxfilter.c ini_settings.c mem_str.c waypoint.c
-gpxinfo_SOURCES = gpxinfo.c mem_str.c waypoint.c
-gpxrewrite_SOURCES = gpxrewrite.c ini_settings.c mem_str.c waypoint.c
+common = include.h mem_str.c mem_str.h waypoint.c waypoint.h
+settings = ini_settings.c ini_settings.h
+
+gpxfilter_SOURCES = gpxfilter.c $(settings) $(common)
+gpxinfo_SOURCES = gpxinfo.c $(common)
+gpxrewrite_SOURCES = gpxrewrite.c $(settings) $(common)

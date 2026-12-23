@@ -17,18 +17,20 @@
 
 // Allocates memory, may exit if memory can not be allocated.
 // Also clears out the memory so it is always filled with NULLs.
-void *getMemory(int size);
+void *getMemory(size_t size);
 
 // Deallocates memory and sets the memory pointer to NULL.
 void freeMemory(void **memory);
 
 // Dynamically appends slen bytes of src to dest.
 // dest must be a dynamically allocated string or NULL to allocate memory.
-// If src is NULL, no change is made.  If slen is 0, no change is made.
+// If src is NULL, no change is made.  Copying stops at a NUL in src.
 // The dest pointer may be changed to a new memory location if it needs
 // to be resized.
-// Allocates memory in chunks for better efficiency.
-void AppendStringN(char **dest, const char *src, const int slen);
+void AppendStringN(char **dest, const char *src, size_t slen);
+
+// Same, for when the length of dest is already known.  Returns the new length.
+size_t AppendStringAt(char **dest, size_t dlen, const char *src, size_t slen);
 
 // Appends src to dest - calls AppendStringN
 // Returns if src is NULL.
@@ -41,7 +43,7 @@ void LowercaseString(char *s);
 void UppercaseString(char *s);
 
 // String replace
-// Returns 0 on success, 1 if there was a problem (string not found)
+// Returns the number of replacements
 int StringReplace(char **where, const char *from, const char *to);
 
 // Takes the dynamic string s and converts the following characters:
@@ -51,7 +53,10 @@ int StringReplace(char **where, const char *from, const char *to);
 // be made.
 void HTMLEscapeString(char **s);
 
-// And the opposite
+// Same, and protects tabs and newlines for use in an attribute
+void HTMLEscapeAttribute(char **s);
+
+// The opposite of HTMLEscapeString
 void HTMLUnescapeString(char **s);
 
 // Attempts to resize a string so it fits into a specified size.
@@ -64,5 +69,8 @@ void HTMLUnescapeString(char **s);
 // abc*DEFG*hijkl      -> abcDEFhijkl
 void AutoSizeString(char *s, int max);
 
-// Quick number parsing routine
-float ParseNumber(char *s);
+// Removes everything that is not allowed in a UTF-8 XML file
+void CleanXMLString(char *s);
+
+// Parses a decimal number.  Returns 0 if there is not one.
+double ParseNumber(const char *s);

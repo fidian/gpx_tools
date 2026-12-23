@@ -14,25 +14,43 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>
  */
-#define NEED_STDIO_H
-#define NEED_STDLIB_H
-#define NEED_STRING_H
-#define NEED_EXPAT_H
 #include "include.h"
 #include "mem_str.h"
 #include "waypoint.h"
 
 #define XML_CHUNK_SIZE 4096
 
-int XML_Newline_Type = 0;
+// The deepest tag of interest is wpt/cache/logs/log/type
+#define MAX_TAG_DEPTH 5
+
+static int XML_Newline_Type = 0;
+
+
+// Adds to the end of the waypoint's XML
+static void AppendWaypointXML(Waypoint_Info *wpi, const char *str)
+{
+	wpi->xml_len = AppendStringAt(&(wpi->WaypointXML), wpi->xml_len, str,
+			strlen(str));
+}
+
+
+// Remembers where the text of a tag starts and counts its length.  When a tag
+// is repeated, the last one wins.
+static void StartText(Waypoint_Info *wpi, int *off, int *len)
+{
+	*off = wpi->xml_len;
+	*len = 0;
+	wpi->len_ptr = len;
+}
 
 
 void Waypoint_XML_Start(void *data, const char *el, const char **attr)
 {
 	Waypoint_Parser *wpp = (Waypoint_Parser *) data;
 	Waypoint_Info *wpi;
+	double id;
 	int i;
-	char *output = NULL;
+	char *output = NULL, *value = NULL;
 
 	// Reconstruct the tag
 	DEBUG("Waypoint XML Start (start)");
@@ -43,7 +61,10 @@ void Waypoint_XML_Start(void *data, const char *el, const char **attr)
 		AppendString(&output, " ");
 		AppendString(&output, (const char *) attr[i]);
 		AppendString(&output, "=\"");
-		AppendString(&output, (const char *) attr[i + 1]);
+		AppendString(&value, (const char *) attr[i + 1]);
+		HTMLEscapeAttribute(&value);
+		AppendString(&output, value);
+		freeMemory((void **) &value);
 		AppendString(&output, "\"");
 	}
 	AppendString(&output, ">");
@@ -55,17 +76,19 @@ void Waypoint_XML_Start(void *data, const char *el, const char **attr)
 		{
 			// Opening wpt tag
 			wpp->wpi = (Waypoint_Info *) getMemory(sizeof(Waypoint_Info));
-			AppendString(&(wpp->wpi->WaypointXML), output);
+			AppendWaypointXML(wpp->wpi, output);
+			freeMemory((void **) &output);
 			AppendString(&(wpp->wpi->TagStack), el);
+			wpp->wpi->depth = 1;
 			for (i = 0; attr[i]; i += 2)
 			{
 				if (strcmp(attr[i], "lat") == 0) 
 				{
-					wpp->wpi->lat = ParseNumber((char *) attr[i + 1]);
+					wpp->wpi->lat = ParseNumber(attr[i + 1]);
 				}
 				else if (strcmp(attr[i], "lon") == 0)
 				{
-					wpp->wpi->lon = ParseNumber((char *) attr[i + 1]);
+					wpp->wpi->lon = ParseNumber(attr[i + 1]);
 				}
 			}
 			DEBUG("Waypoint XML Start (end)");
@@ -86,8 +109,18 @@ void Waypoint_XML_Start(void *data, const char *el, const char **attr)
 
 	wpi = wpp->wpi;
 
-	AppendString(&(wpi->WaypointXML), output);
+	AppendWaypointXML(wpi, output);
 	freeMemory((void **) &output);
+
+	// Only text directly inside of a tag is part of its value
+	wpi->len_ptr = NULL;
+	wpi->in_log_type_tag = 0;
+
+	wpi->depth ++;
+	if (wpi->depth > MAX_TAG_DEPTH)
+	{
+		return;
+	}
 
 	AppendString(&(wpi->TagStack), " ");
 	AppendString(&(wpi->TagStack), el);
@@ -95,28 +128,23 @@ void Waypoint_XML_Start(void *data, const char *el, const char **attr)
 	DEBUG(wpi->TagStack);
 	if (strcmp(wpi->TagStack, "wpt name") == 0)
 	{
-		wpi->name_off = strlen(wpi->WaypointXML);
-		wpi->len_ptr = &(wpi->name_len);
+		StartText(wpi, &(wpi->name_off), &(wpi->name_len));
 	}
 	else if (strcmp(wpi->TagStack, "wpt desc") == 0)
 	{
-		wpi->desc_off = strlen(wpi->WaypointXML);
-		wpi->len_ptr = &(wpi->desc_len);
+		StartText(wpi, &(wpi->desc_off), &(wpi->desc_len));
 	}
 	else if (strcmp(wpi->TagStack, "wpt urlname") == 0)
 	{
-		wpi->urlname_off = strlen(wpi->WaypointXML);
-		wpi->len_ptr = &(wpi->urlname_len);
+		StartText(wpi, &(wpi->urlname_off), &(wpi->urlname_len));
 	}
 	else if (strcmp(wpi->TagStack, "wpt sym") == 0)
 	{
-		wpi->sym_off = strlen(wpi->WaypointXML);
-		wpi->len_ptr = &(wpi->sym_len);
+		StartText(wpi, &(wpi->sym_off), &(wpi->sym_len));
 	}
 	else if (strcmp(wpi->TagStack, "wpt type") == 0)
 	{
-		wpi->type_off = strlen(wpi->WaypointXML);
-		wpi->len_ptr = &(wpi->type_len);
+		StartText(wpi, &(wpi->type_off), &(wpi->type_len));
 	}
 	else if (strcmp(wpi->TagStack, "wpt groundspeak:cache") == 0)
 	{
@@ -138,49 +166,45 @@ void Waypoint_XML_Start(void *data, const char *el, const char **attr)
 			}
 			else if (strcmp(attr[i], "id") == 0)
 			{
-				wpi->id = (int) ParseNumber((char *) attr[i + 1]);
+				id = ParseNumber(attr[i + 1]);
+				if (id > INT_MIN && id < INT_MAX)
+				{
+					wpi->id = (int) id;
+				}
 			}
 		}
 	}
 	else if (strcmp(wpi->TagStack, "wpt groundspeak:cache groundspeak:name") == 0)
 	{
-		wpi->gcname_off = strlen(wpi->WaypointXML);
-		wpi->len_ptr = &(wpi->gcname_len);
+		StartText(wpi, &(wpi->gcname_off), &(wpi->gcname_len));
 	}
 	else if (strcmp(wpi->TagStack, "wpt groundspeak:cache groundspeak:placed_by") == 0)
 	{
-		wpi->placedBy_off = strlen(wpi->WaypointXML);
-		wpi->len_ptr = &(wpi->placedBy_len);
+		StartText(wpi, &(wpi->placedBy_off), &(wpi->placedBy_len));
 	}
 	else if (strcmp(wpi->TagStack, "wpt groundspeak:cache groundspeak:owner") == 0)
 	{
-		wpi->owner_off = strlen(wpi->WaypointXML);
-		wpi->len_ptr = &(wpi->owner_len);
+		StartText(wpi, &(wpi->owner_off), &(wpi->owner_len));
 	}
 	else if (strcmp(wpi->TagStack, "wpt groundspeak:cache groundspeak:type") == 0)
 	{
-		wpi->type2_off = strlen(wpi->WaypointXML);
-		wpi->len_ptr = &(wpi->type2_len);
+		StartText(wpi, &(wpi->type2_off), &(wpi->type2_len));
 	}
 	else if (strcmp(wpi->TagStack, "wpt groundspeak:cache groundspeak:container") == 0)
 	{
-		wpi->container_off = strlen(wpi->WaypointXML);
-		wpi->len_ptr = &(wpi->container_len);
+		StartText(wpi, &(wpi->container_off), &(wpi->container_len));
 	}
 	else if (strcmp(wpi->TagStack, "wpt groundspeak:cache groundspeak:difficulty") == 0)
 	{
-		wpi->difficulty_off = strlen(wpi->WaypointXML);
-		wpi->len_ptr = &(wpi->difficulty_len);
+		StartText(wpi, &(wpi->difficulty_off), &(wpi->difficulty_len));
 	}
 	else if (strcmp(wpi->TagStack, "wpt groundspeak:cache groundspeak:terrain") == 0)
 	{
-		wpi->terrain_off = strlen(wpi->WaypointXML);
-		wpi->len_ptr = &(wpi->terrain_len);
+		StartText(wpi, &(wpi->terrain_off), &(wpi->terrain_len));
 	}
 	else if (strcmp(wpi->TagStack, "wpt groundspeak:cache groundspeak:encoded_hints") == 0)
 	{
-		wpi->hints_off = strlen(wpi->WaypointXML);
-		wpi->len_ptr = &(wpi->hints_len);
+		StartText(wpi, &(wpi->hints_off), &(wpi->hints_len));
 	}
 	else if (strcmp(wpi->TagStack, "wpt groundspeak:cache groundspeak:logs groundspeak:log groundspeak:type") == 0)
 	{
@@ -218,9 +242,16 @@ void Waypoint_XML_End(void *data, const char *el)
 		return;
 	}
 
-	AppendString(&(wpp->wpi->WaypointXML), output);
+	AppendWaypointXML(wpp->wpi, output);
 	freeMemory((void **) &output);
 	wpp->wpi->len_ptr = NULL;
+	wpp->wpi->in_log_type_tag = 0;
+
+	wpp->wpi->depth --;
+	if (wpp->wpi->depth >= MAX_TAG_DEPTH)
+	{
+		return;
+	}
 
 	i = strlen(wpp->wpi->TagStack) - 1;
 	while (wpp->wpi->TagStack[i] != ' ' && i > 0)
@@ -255,7 +286,10 @@ void Waypoint_XML_Char(void *data, const char *txt, int txtlen)
 	{
 		if (wpp->NonWaypoint != NULL) 
 		{
-			(*(wpp->NonWaypoint))(txt, txtlen, wpp->extra_data);
+			AppendStringN(&output, txt, txtlen);
+			HTMLEscapeString(&output);
+			(*(wpp->NonWaypoint))(output, strlen(output), wpp->extra_data);
+			freeMemory((void **) &output);
 		}
 
 		return;
@@ -277,12 +311,36 @@ void Waypoint_XML_Char(void *data, const char *txt, int txtlen)
 	// Send to waypoint buffer
 	AppendStringN(&output, txt, txtlen);
 	HTMLEscapeString(&output);
-	AppendString(&(wpp->wpi->WaypointXML), output);
+	AppendWaypointXML(wpp->wpi, output);
 	if (wpp->wpi->len_ptr) 
 	{
 		*(wpp->wpi->len_ptr) += strlen(output);
 	}
 	freeMemory((void **) &output);
+}
+
+
+// Try to auto-detect the newline type.  Only the first newline matters.
+static void DetectNewline(const char *buffer, int len)
+{
+	static int seen_cr = 0;
+	int i;
+
+	for (i = 0; i < len && XML_Newline_Type == 0; i ++)
+	{
+		if (buffer[i] == '\n')
+		{
+			XML_Newline_Type = seen_cr ? 3 : 2;
+		}
+		else if (seen_cr && buffer[i] != '\0')
+		{
+			XML_Newline_Type = 1;
+		}
+		else if (buffer[i] == '\r')
+		{
+			seen_cr = 1;
+		}
+	}
 }
 
 
@@ -326,22 +384,7 @@ void ParseXML(FILE *fp, WaypointFunc wp_func, NonWaypointFunc nonwp_func,
 			exit(5);
 		}
 
-		if (XML_Newline_Type == 0) 
-		{
-			// Try to auto-detect the newline type
-			if (strstr(buffer, "\r\n")) 
-			{
-				XML_Newline_Type = 3;
-			}
-			else if (strstr(buffer, "\n"))
-			{
-				XML_Newline_Type = 2;
-			}
-			else if (strstr(buffer, "\r"))
-			{
-				XML_Newline_Type = 1;
-			}
-		}
+		DetectNewline(buffer, len);
 
 		if (! XML_ParseBuffer(wpp->parser, len, feof(fp)))
 		{
@@ -352,6 +395,7 @@ void ParseXML(FILE *fp, WaypointFunc wp_func, NonWaypointFunc nonwp_func,
 		}
 	}
 
+	XML_ParserFree(wpp->parser);
 	freeMemory((void **) &wpp);
 }
 
@@ -376,6 +420,7 @@ void SwapWaypointString(Waypoint_Info *wpi, int offset, int len, char *str)
 
 	freeMemory((void **) &(wpi->WaypointXML));
 	wpi->WaypointXML = newXML;
+	wpi->xml_len = strlen(newXML);
 	newXML = NULL;
 
 	if (wpi->name_off > offset)
@@ -444,7 +489,7 @@ int ChangeToSingleNumber(char *source, int slen)
 		num *= 2;
 		num --;
 
-		if (slen == 3 && source[5] != '5' && source[1] == '.' && 
+		if (slen == 3 && source[0] != '5' && source[1] == '.' && 
 				source[2] == '5') 
 		{
 			num ++;
@@ -470,4 +515,71 @@ char *GetXMLNewline(void)
 	}
 
 	return "\r\n";
+}
+
+
+// Opens a file for output or uses stdout when filename is NULL.
+// Files are not touched until CloseOutput, so it is safe to write to the same
+// file that is being read, and a failure will leave the old file intact.
+FILE *OpenOutput(const char *filename)
+{
+	FILE *fp;
+
+	if (filename == NULL)
+	{
+		return stdout;
+	}
+
+	fp = tmpfile();
+	if (! fp)
+	{
+		fprintf(stderr, "Error creating temporary file\n");
+		exit(4);
+	}
+
+	return fp;
+}
+
+
+// Finishes writing the output.  Exits if anything could not be written.
+void CloseOutput(FILE *fp, const char *filename)
+{
+	FILE *out;
+	char buffer[4096];
+	size_t len;
+
+	if (fflush(fp) != 0 || ferror(fp))
+	{
+		fprintf(stderr, "Write error\n");
+		exit(4);
+	}
+
+	if (filename == NULL)
+	{
+		return;
+	}
+
+	rewind(fp);
+	out = fopen(filename, "w");
+	if (! out)
+	{
+		fprintf(stderr, "Error opening output file: %s\n", filename);
+		exit(4);
+	}
+
+	while ((len = fread(buffer, 1, sizeof(buffer), fp)) > 0)
+	{
+		if (fwrite(buffer, 1, len, out) != len)
+		{
+			break;
+		}
+	}
+
+	if (ferror(fp) || ferror(out) || fclose(out) != 0)
+	{
+		fprintf(stderr, "Error writing output file: %s\n", filename);
+		exit(4);
+	}
+
+	fclose(fp);
 }

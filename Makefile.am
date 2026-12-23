@@ -1,2 +1,1 @@
-SUBDIRS = src doc
-
+SUBDIRS = src doc tests

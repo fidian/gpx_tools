@@ -1,3 +1,25 @@
+1.3: 2026-12-23
+ * Builds with current autotools, compilers and expat
+ * Fixed reading past the end of memory for every file, for tags that appear
+   twice and for empty values, and a crash with symbols other than Geocache
+   and Geocache Found
+ * Attributes, text outside of waypoints and symbols are escaped, so the
+   output is always valid XML; values are no longer escaped twice and
+   characters are no longer cut in half
+ * The output file is only written after the input was processed, so it can be
+   the same as the input, and errors do not destroy an existing file
+ * Failing to write the output is an error
+ * gpxrewrite: %f shows if the cache was found, not if it is available
+ * gpxrewrite: %p is the first two characters of the waypoint code
+ * gpxrewrite: %C works for Project APE caches
+ * gpxrewrite: Desc_Format codes use the original waypoint name
+ * gpxrewrite: The description is unchanged without a Desc_Format
+ * gpxrewrite: Waypoints without a name do not get text written before them
+ * gpxfilter: Ratings ending in .5 are always read correctly
+ * gpxinfo: IDs and coordinates are not rounded
+ * Large and deeply nested files are much faster
+ * Added tests
+
 1.1: Unreleased
  * Moved several include lines to a standard include file
  * Started work on including some debugging (will be added as needed)
